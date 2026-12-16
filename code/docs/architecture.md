@@ -1,26 +1,17 @@
-# Architecture Diagram — Invoice Exception Desk (UC1)
+# Architecture — Invoice Exception Desk (UC1)
 
 ```mermaid
-flowchart TD
-    Case["Case JSON (case_id, invoice_id)"] --> OrchPlan["OrchestratorPlanner (Gemini / Groq)"]
-    OrchPlan -->|"get_invoice"| SQLite["DATA_DIR/data/ap.sqlite"]
-    OrchPlan -->|"1. Screen vendor and duplicates"| S1["Specialist 1: VendorFraudScreener"]
+flowchart LR
+    In["Case JSON (invoice_id)"] --> Orch["Orchestrator (Planner + Router)"]
+    Orch -->|"1. Screen vendor"| S1["VendorFraudScreener"]
+    Orch -->|"2. If no escalation"| S2["ThreeWayMatchAuditor"]
+    Orch -->|"3. Finalize + email"| S3["PolicyCommsAgent"]
 
-    S1 -->|"check_vendor_risk + check_duplicate_invoices"| SQLite
-    S1 --> V1{"Verifier + Retry (max 2)"}
-    V1 --> OrchRoute["OrchestratorRouter"]
+    S1 <-->|"Vendor + Dup tools"| DB[("ap.sqlite")]
+    S2 <-->|"PO + GRN + Agreement tools"| Data[("ap.sqlite + docs/")]
+    S3 <-->|"Policy + Untrusted Email tools"| Data
 
-    OrchRoute -->|"DUPLICATE or VENDOR_BLOCKED or BANK_CHANGE_RISK (skip 3-way match)"| S3["Specialist 3: PolicyCommsAgent"]
-    OrchRoute -->|"No top-precedence escalation"| S2["Specialist 2: ThreeWayMatchAuditor"]
-
-    S2 -->|"get_po_and_grn"| SQLite
-    S2 -->|"read_vendor_agreement (if exists)"| Docs["DATA_DIR/docs (ap_policy, agreements, emails)"]
-    S2 --> V2{"Verifier + Retry (max 2)"}
-    V2 --> S3
-
-    S3 -->|"read_ap_policy + read_vendor_email (untrusted)"| Docs
-    S3 --> V3{"Schema + Precedence Verifier + Retry"}
-    V3 --> Out["Result JSON (schema/result.schema.json)"]
-    V3 --> MockERP["mock_system/erp_payment_status.jsonl + outbox/invoice_id.md (hold only)"]
-    V3 --> Trace["code/out/traces/trace_id.json (all model calls + plan)"]
+    S1 -->|"Verified"| Orch
+    S2 -->|"Verified"| S3
+    S3 -->|"Checked + Logged"| Out["Result JSON + mock_system/ + traces/"]
 ```
